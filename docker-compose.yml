@@ -1,0 +1,64 @@
+services:
+  db:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: credit_db
+      POSTGRES_USER: credit_user
+      POSTGRES_PASSWORD: credit_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U credit_user -d credit_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  web:
+    build: .
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - .:/app
+      - /app/venv # ← excludes venv from being mounted
+    ports:
+      - "8000:8000"
+    environment:
+      SERVICE_NAME: web
+      DB_HOST: db
+      DB_NAME: credit_db
+      DB_USER: credit_user
+      DB_PASSWORD: credit_pass
+      CELERY_BROKER_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+  celery:
+    build: .
+    command: celery -A credit_system worker --loglevel=info
+    volumes:
+      - .:/app
+      - /app/venv # ← excludes venv from being mounted
+    environment:
+      SERVICE_NAME: celery
+      DB_HOST: db
+      DB_NAME: credit_db
+      DB_USER: credit_user
+      DB_PASSWORD: credit_pass
+      CELERY_BROKER_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+
+volumes:
+  postgres_data:
